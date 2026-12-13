@@ -13,7 +13,7 @@ Extend the existing Hiking Club website with a dedicated application form and a 
 
 ## Capabilities and Constraints
 - Collect first name, last name, email, programme/year, previous experience, Hiking/Mountaineering interests and selected committee roles.
-- Preserve the eight English role names and descriptions supplied by the user.
+- Preserve the existing English role names, descriptions and IDs; recruitment must include Logistics, Alpine, Entertainment and Trail Running.
 - Notify a configurable committee inbox after each application. The user has no SMTP service yet and requested configuration in the private workspace.
 - Review applicants by role and prepare interview schedules by candidate and role, with a calendar export.
 - Keep existing website and mountain/entrance behaviour. Preview locally; no Git push or publication is authorised.
@@ -23,4 +23,4 @@ Extend the existing Hiking Club website with a dedicated application form and a 
 Preserve the existing Hiking Club identity and official logo assets. The user-supplied Figma identity is the brand reference already recorded in the project.
 
 ## Evidence on Hand
-Existing website, local official vector logos, self-hosted fonts and the eight role descriptions in the current request. No recruitment deadline or selection criteria have been supplied.
+Existing website, local official vector logos, self-hosted fonts and the committee role catalogue. The user requested Logistics, Alpine, Entertainment and Trail Running on 10 December 2026. No recruitment deadline or selection criteria have been supplied.

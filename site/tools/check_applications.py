@@ -54,8 +54,9 @@ class RecruitmentTests(unittest.TestCase):
         return {'applicationId':app['id'],'roleId':self.role,'localStart':local,'duration':20,
                 'interviewer':'Åsa committee','location':'SSE, room A; floor 2',**values}
 
-    def test_required_data_and_eight_roles(self):
-        self.assertEqual(len(self.app.roles),8)
+    def test_required_data_and_available_roles(self):
+        self.assertTrue({'logistics-equipment', 'alpine-coordinator',
+                         'entertainment-coordinator', 'trail-running-coordinator'} <= self.app.roles.keys())
         self.assertEqual(self.app.meta['programmes'],['BSc 1st year','BSc 2nd year','BSc 3rd year','MSc'])
         for value in [dict(firstName=''),dict(lastName=''),dict(email='bad-email'),dict(email='a@x.com\r\nBcc: x@y.com'),
                       dict(programme='Other'),dict(roles=[]),dict(roles=['invented']),dict(interests=[]),

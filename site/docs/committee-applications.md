@@ -16,7 +16,7 @@ Applications, review statuses, committee notes, interviews and the notification 
 
 ## Applications and notifications
 
-The form collects personal details, programme/year, experience, interests, one or more roles and contact consent. The eight role definitions come from `site/data/committee-roles.json`. A successful submission saves the application and queues a committee notification together; email setup or delivery failure does not prevent persistence.
+The form collects personal details, programme/year, experience, interests, one or more roles and contact consent. The role definitions come from `site/data/committee-roles.json`, shared by the public form and private committee workspace. They include Logistics & Equipment, Alpine, Entertainment and Trail Running coordinators. Keep existing role IDs stable so saved applications and interview bookings remain valid. A successful submission saves the application and queues a committee notification together; email setup or delivery failure does not prevent persistence.
 
 In **Email settings**, set the committee notification inbox, website URL, SMTP host, port, encryption, sender, username and password. STARTTLS and SSL/TLS are supported. Leave the password blank to retain it; changing the SMTP host or username can require re-entering it. The website URL supplies the private review link in notification messages.
 
