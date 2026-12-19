@@ -8,6 +8,35 @@ python3 site/server/applications.py
 
 The server binds to `127.0.0.1:4174`. Open the public application form at <http://127.0.0.1:4174/apply/> and the password-protected workspace at <http://127.0.0.1:4174/committee/>. A static file server alone cannot save applications or run the workspace.
 
+## Gmail delivery for GitHub Pages
+
+GitHub Pages serves static files and cannot execute `site/server/applications.py`. Publishing the form alone does not publish its application API. The relative `/api/committee/apply` URL therefore fails on the public GitHub Pages host.
+
+The Google Apps Script relay in `site/integrations/google-apps-script/Code.gs.template` provides an email delivery route without putting Gmail credentials in the website. It sends each valid application to the private, server-configured committee inbox and uses the applicant email as Reply-To. It never accepts a recipient from the browser. The browser posts via a hidden form and waits for a Google receipt with a matching nonce and request key; an opaque cross-origin response is never treated as success. Retries with the same unchanged answers reuse their application reference.
+
+Generate the private setup files in the local singular `Document` folder:
+
+```sh
+python3 site/tools/prepare_gmail_relay.py
+```
+
+This reads only the notification recipient from the existing private settings and copies the current role catalogue into the relay. The generated `Code.gs` and activation guide are outside the public repository. In Google Apps Script, create a private project, paste `Code.gs`, run `configure()` and grant the Google send-mail permission. Deploy the web app as its owner with access for anyone, including signed-out applicants. This Google authorization and deployment are required before delivery can work.
+
+After obtaining the public URL ending in `/exec`, check its health response (`configured: true` and the current `roleCount`), then configure the browser:
+
+```sh
+python3 site/tools/prepare_gmail_relay.py --deployment-url https://script.google.com/macros/s/DEPLOYMENT_ID/exec
+```
+
+The URL in this command is an example, not a deployed service. Never publish an invented deployment ID. The actual endpoint belongs in `site/data/committee-delivery.json`. Before activation, use the local Python API configuration. The published form selects `google-apps-script` and its confirmed `/exec` URL through that configuration file. Redeploy the Google web app after regenerating a changed role catalogue, and update the browser URL if Google assigns a new deployment.
+
+The Gmail route retains applications in the committee mailbox, not the local Python database; the existing committee workspace does not automatically receive those email-only applications. Google mail quotas apply. Success is returned only after Google's mail API accepts the message; inbox arrival and spam classification require a real delivery check. No real mail is sent by the automated checks.
+
+```sh
+node --test site/tools/check_gmail_delivery.mjs
+python3 site/tools/check_applications.py
+```
+
 ## Private storage and sign-in
 
 The default private directory is `~/Document/HikingClubData`, outside the website root and using `Document` in the singular. On first launch, the server generates `admin-password.txt` there; use that password to sign in. The startup output identifies the path without printing the password. `HC_ADMIN_PASSWORD` can supply a password of at least 12 characters instead.
@@ -44,4 +73,4 @@ python3 site/tools/check_applications.py
 
 Checks use temporary data and simulated mail delivery; they do not send real emails. Browser visual verification remains outstanding, so this documentation makes no rendered-layout or computed-style claims.
 
-This setup is local. Public hosting requires a backend that serves the API, private persistent storage and HTTPS; uploading only the static pages is insufficient. Deployment has not been authorised or performed.
+The Python application and private recruitment workspace require server hosting, private persistent storage and HTTPS. The public GitHub Pages website can instead use the activated Gmail relay for email-only delivery. Uploading static pages alone never activates either receiving service.

@@ -1,0 +1,140 @@
+/** Hiking SASSE Gmail relay. Run configure() privately, then deploy as a web app. */
+const COMMITTEE_EMAIL = '__COMMITTEE_EMAIL__';
+const ALLOWED_ORIGINS = ['https://derka1385.github.io', 'http://127.0.0.1:4174', 'http://localhost:4174'];
+const PROGRAMMES = ['BSc 1st year', 'BSc 2nd year', 'BSc 3rd year', 'MSc'];
+const INTERESTS = ['Hiking', 'Mountaineering'];
+const ROLES = __ROLE_MAP__;
+const RESULT_TYPE = 'hiking-application-result';
+
+function configure() {
+  if (!validEmail_(COMMITTEE_EMAIL) || COMMITTEE_EMAIL.indexOf('__') !== -1) {
+    throw new Error('Set COMMITTEE_EMAIL to the committee notification address before running configure.');
+  }
+  const quota = MailApp.getRemainingDailyQuota();
+  PropertiesService.getScriptProperties().setProperty('COMMITTEE_EMAIL', COMMITTEE_EMAIL);
+  return { configured: true, remainingDailyEmails: quota };
+}
+
+function doGet() {
+  const configured = !!PropertiesService.getScriptProperties().getProperty('COMMITTEE_EMAIL');
+  return ContentService.createTextOutput(JSON.stringify({ service: 'hiking-committee-gmail', configured: configured, roleCount: Object.keys(ROLES).length }))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+
+function validEmail_(value) {
+  return typeof value === 'string' && value.length <= 254 && /^[^\s<>@,;:]+@[^\s<>@,;:]+\.[^\s<>@,;:]+$/.test(value);
+}
+
+function invalid_(message, field) {
+  const error = new Error(message);
+  error.userFacing = true;
+  error.fields = field ? { [field]: message } : {};
+  throw error;
+}
+
+function validate_(data) {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) invalid_('Invalid application.');
+  if (data.website) invalid_('Please leave the website field empty.');
+  const clean = {};
+  ['firstName', 'lastName'].forEach(function(key) {
+    const value = data[key];
+    if (typeof value !== 'string' || !value.trim() || value.length > 80 || /[\x00-\x1f]/.test(value)) invalid_('Please check your name.', key);
+    clean[key] = value.trim();
+  });
+  if (!validEmail_(data.email)) invalid_('Please enter a valid email address.', 'email');
+  clean.email = data.email.trim();
+  if (PROGRAMMES.indexOf(data.programme) === -1) invalid_('Choose your programme and year.', 'programme');
+  clean.programme = data.programme;
+  if (['yes', 'no'].indexOf(data.hasExperience) === -1) invalid_('Tell us whether you have previous experience.', 'hasExperience');
+  clean.hasExperience = data.hasExperience;
+  if (typeof data.experience !== 'string' || data.experience.length > 5000 || data.experience.indexOf('\x00') !== -1) invalid_('Use up to 5,000 characters for experience.', 'experience');
+  clean.experience = data.experience.trim();
+  if (clean.hasExperience === 'yes' && !clean.experience) invalid_('Tell us a little about your experience.', 'experience');
+  [['interests', INTERESTS], ['roles', Object.keys(ROLES)]].forEach(function(pair) {
+    const key = pair[0], allowed = pair[1], values = data[key];
+    if (!Array.isArray(values) || !values.length || values.length > allowed.length || values.some(function(v) { return typeof v !== 'string' || allowed.indexOf(v) === -1; }) || new Set(values).size !== values.length) invalid_('Select at least one valid option.', key);
+    clean[key] = values.slice();
+  });
+  if (data.contactConsent !== true) invalid_('Please confirm that we may contact you.', 'contactConsent');
+  if (typeof data.requestKey !== 'string' || !/^[A-Za-z0-9-]{16,100}$/.test(data.requestKey)) invalid_('Reload the form and try again.');
+  clean.contactConsent = true;
+  return clean;
+}
+
+function hash_(text) {
+  return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, text).map(function(b) { return ('0' + (b & 255).toString(16)).slice(-2); }).join('');
+}
+
+function receipt_(result, origin) {
+  // Escape every '<' so submitted text can never terminate this script element.
+  const safeResult = JSON.stringify(result).replace(/</g, '\\u003c');
+  const safeOrigin = JSON.stringify(origin).replace(/</g, '\\u003c');
+  const body = '<!doctype html><meta charset="utf-8"><script>window.top.postMessage(' + safeResult + ',' + safeOrigin + ');</script>';
+  return HtmlService.createHtmlOutput(body).setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+}
+
+function doPost(event) {
+  let data = {}, origin = '';
+  let result = { type: RESULT_TYPE, ok: false, nonce: '', requestKey: '' };
+  try {
+    const raw = event && event.parameter && event.parameter.payload;
+    if (typeof raw !== 'string' || raw.length > 20000) invalid_('The application is too large or empty.');
+    data = JSON.parse(raw);
+    if (!data || typeof data !== 'object' || Array.isArray(data)) invalid_('Invalid application.');
+    origin = data.returnOrigin;
+    if (ALLOWED_ORIGINS.indexOf(origin) === -1) invalid_('Open the official Hiking Club application form.');
+    if (typeof data.nonce !== 'string' || !/^[A-Za-z0-9-]{16,100}$/.test(data.nonce)) invalid_('Reload the form and try again.');
+    result.nonce = data.nonce;
+    result.requestKey = data.requestKey;
+    const clean = validate_(data);
+    const lock = LockService.getScriptLock();
+    if (!lock.tryLock(15000)) invalid_('The service is busy. Please try again with the same answers.');
+    try {
+      const properties = PropertiesService.getScriptProperties();
+      const recipient = properties.getProperty('COMMITTEE_EMAIL');
+      if (!validEmail_(recipient)) invalid_('Applications are not available yet. Please contact the committee.');
+      const key = 'application:' + data.requestKey;
+      const digest = hash_(JSON.stringify(clean));
+      const previousRaw = properties.getProperty(key);
+      if (previousRaw) {
+        const previous = JSON.parse(previousRaw);
+        if (previous.digest !== digest) invalid_('This application reference has already been used. Reload the form.');
+        result.ok = true; result.reference = previous.reference;
+        return receipt_(result, origin);
+      }
+      const cache = CacheService.getScriptCache();
+      const bucket = 'requests:' + Math.floor(Date.now() / 60000);
+      const count = Number(cache.get(bucket) || '0');
+      if (count >= 12) invalid_('The service is busy. Please try again in a minute.');
+      cache.put(bucket, String(count + 1), 120);
+      if (MailApp.getRemainingDailyQuota() < 1) invalid_('Email delivery is temporarily unavailable. Please try again later.');
+      const reference = 'HC-' + Utilities.getUuid().replace(/-/g, '').slice(0, 12).toUpperCase();
+      const body = [
+        'New Hiking Club committee application ' + reference,
+        '', 'Name: ' + clean.firstName + ' ' + clean.lastName,
+        'Email: ' + clean.email, 'Programme: ' + clean.programme,
+        'Interests: ' + clean.interests.join(', '), '', 'Applied roles:',
+        clean.roles.map(function(id) { return '- ' + ROLES[id]; }).join('\n'),
+        '', 'Previous experience: ' + clean.hasExperience,
+        clean.experience || 'No additional details.', '',
+        'Consent to contact: Yes', 'Received: ' + new Date().toISOString(),
+        '', 'Reply to this email to contact the applicant.'
+      ].join('\n');
+      // The recipient is private server configuration, never supplied by a visitor.
+      MailApp.sendEmail({ to: recipient, subject: 'Hiking SASSE application — ' + clean.firstName + ' ' + clean.lastName + ' — ' + reference, body: body, replyTo: clean.email, name: 'Hiking SASSE applications' });
+      properties.setProperty(key, JSON.stringify({ digest: digest, reference: reference, createdAt: Date.now() }));
+      // Keep only recent deduplication references; never store the application body.
+      const all = properties.getProperties();
+      Object.keys(all).filter(function(k) { return k.indexOf('application:') === 0; }).forEach(function(k) {
+        try { if (JSON.parse(all[k]).createdAt < Date.now() - 7 * 86400000) properties.deleteProperty(k); } catch (_) {}
+      });
+      result.ok = true; result.reference = reference;
+    } finally { lock.releaseLock(); }
+  } catch (error) {
+    result.error = error.userFacing ? error.message : 'We could not send your application. Your answers are still on the form. Please try again.';
+    result.fields = error.userFacing ? error.fields : {};
+  }
+  // Reject invalid origins without echoing visitor-controlled origins into script.
+  if (ALLOWED_ORIGINS.indexOf(origin) === -1) return HtmlService.createHtmlOutput('Open the official Hiking Club application form.');
+  return receipt_(result, origin);
+}

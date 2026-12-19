@@ -6,15 +6,17 @@
   const experience = form.elements.experience;
   let requestKey = crypto.randomUUID();
   let lastPayload = '';
+  let delivery;
   const say = (text, error = false) => { message.textContent = text; message.classList.toggle('is-error',error); };
   form.addEventListener('change', () => {
     experience.required = form.elements.hasExperience.value === 'yes';
     form.querySelectorAll('[aria-invalid]').forEach(el=>el.removeAttribute('aria-invalid'));
   });
-  fetch('../site/data/committee-roles.json').then(response=>{
+  Promise.all([fetch('../site/data/committee-roles.json').then(response=>{
     if (!response.ok) throw new Error('roles');
     return response.json();
-  }).then(meta=>{
+  }), window.HikingCommitteeDelivery.loadConfiguration()]).then(([meta, configuration])=>{
+    delivery = configuration;
     const container = document.getElementById('role-options');
     container.replaceChildren();
     for (const role of meta.roles) {
@@ -26,7 +28,7 @@
       copy.append(name,description); label.append(input,copy); container.append(label);
     }
     container.setAttribute('aria-busy','false'); button.disabled=false;
-  }).catch(()=>say('We could not load the available roles. Please refresh the page and try again.',true));
+  }).catch(()=>say('We could not load the application form. Please refresh the page and try again.',true));
   form.addEventListener('submit', async event=>{
     event.preventDefault();
     const values = new FormData(form);
@@ -40,19 +42,15 @@
     const serialized=JSON.stringify(payload);
     if (lastPayload && lastPayload!==serialized) requestKey=crypto.randomUUID();
     lastPayload=serialized; payload.requestKey=requestKey;
-    button.disabled=true; button.textContent='Sending…'; say('Saving your application…');
+    button.disabled=true; button.textContent='Sending…'; say(delivery.type === 'google-apps-script' ? 'Sending your application…' : 'Saving your application…');
     try {
-      const response=await fetch('/api/committee/apply',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
-      let data;try {data=await response.json();} catch {throw new Error('We could not send your application. Your answers are still on this page. Please try again.');}
-      if (!response.ok) {
-        for (const name of Object.keys(data.fields||{})) form.querySelector(`[name="${CSS.escape(name)}"]`)?.setAttribute('aria-invalid','true');
-        throw new Error(data.error||'We could not send your application. Please try again.');
-      }
+      const data = await window.HikingCommitteeDelivery.send(payload, delivery);
       form.hidden=true; say('');
       const success=document.getElementById('application-success');
       success.querySelector('.application-reference').textContent='Application reference: '+data.reference;
       success.hidden=false; success.focus();
     } catch(error) {
+      for (const name of Object.keys(error.fields || {})) form.querySelector(`[name="${CSS.escape(name)}"]`)?.setAttribute('aria-invalid','true');
       say(error instanceof TypeError?'We could not reach the application service. Your answers are still on this page. Please try again.':error.message,true);
       message.focus();
     } finally { button.disabled=false; button.textContent='Send application'; }
